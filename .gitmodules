@@ -1,0 +1,47 @@
+[submodule "third_party/cryptography/snow"]
+	path = third_party/cryptography/snow
+	url = https://github.com/mcginty/snow.git
+
+[submodule "third_party/cryptography/noise_spec"]
+	path = third_party/cryptography/noise_spec
+	url = https://github.com/noiseprotocol/noise_spec.git
+
+[submodule "third_party/cryptography/noise-rust"]
+	path = third_party/cryptography/noise-rust
+	url = https://github.com/blckngm/noise-rust.git
+
+[submodule "third_party/anonymity/arti"]
+	path = third_party/anonymity/arti
+	url = https://gitlab.torproject.org/tpo/core/arti.git
+
+[submodule "third_party/anonymity/session-router"]
+	path = third_party/anonymity/session-router
+	url = https://github.com/session-foundation/session-router.git
+
+[submodule "third_party/i2p/emissary"]
+	path = third_party/i2p/emissary
+	url = https://github.com/eepnet/emissary.git
+
+[submodule "third_party/p2p/rust-libp2p"]
+	path = third_party/p2p/rust-libp2p
+	url = https://github.com/libp2p/rust-libp2p.git
+
+[submodule "third_party/p2p/libp2p-specs"]
+	path = third_party/p2p/libp2p-specs
+	url = https://github.com/libp2p/specs.git
+
+[submodule "third_party/p2p/rust-yamux"]
+	path = third_party/p2p/rust-yamux
+	url = https://github.com/libp2p/rust-yamux.git
+
+[submodule "third_party/messaging/simplex-chat"]
+	path = third_party/messaging/simplex-chat
+	url = https://github.com/simplex-chat/simplex-chat.git
+
+[submodule "third_party/messaging/simplexmq"]
+	path = third_party/messaging/simplexmq
+	url = https://github.com/simplex-chat/simplexmq.git
+
+[submodule "third_party/messaging/briar"]
+	path = third_party/messaging/briar
+	url = https://github.com/briar/briar.git
