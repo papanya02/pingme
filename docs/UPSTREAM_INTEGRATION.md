@@ -1,48 +1,61 @@
 # Upstream integration status
 
-Facts below were verified against the pinned submodule checkouts unless marked **unverified**.
-A submodule being present does not mean it is integrated. No upstream file is modified.
-License column = files found at the pinned commit; per-crate and transitive licenses still need review (see LICENSE_COMPLIANCE.md).
+A submodule being present does not mean it is integrated. No upstream file in
+`third_party/` is modified. Status below describes this build.
 
-| # | Project | Pinned commit | Language | License files found | Category | Status | Notes |
-|---|---|---|---|---|---|---|---|
-| 1 | Snow | 043f45f | Rust | LICENSE-MIT, LICENSE-APACHE | Direct dependency (transitive, via libp2p-noise) | Not yet used | rust-libp2p's `libp2p-noise` depends on `snow 0.10`. PINGME will not add a second Noise stack. |
-| 2 | Noise spec | ecdf084 | Spec (Markdown) | none at top level | Protocol/specification reference | Reference | Verify the spec's IPR/public-domain notice before quoting it. |
-| 3 | noise-rust | ffb4de5 | Rust | LICENSE (Unlicense) | Architecture reference | Reference only | Would be a competing Noise implementation; not used at runtime. |
-| 4 | Arti | 1feb307 (v2.9.0 per repo docs) | Rust | **unverified** (GitLab host unreachable from the build sandbox; submodule not checked out) | Adapter integration (candidate) | Not inspected | Must be inspected through its public API in Phase 6. Optional crates may be LGPL-3.0. |
-| 5 | Session Router | 54eb48e | C++ (CMake) | LICENSE (GPL-3.0) | Not currently suitable for integration | Reference only | GPL and non-Rust; would need a separate process and a license review. |
-| 6 | Emissary | 0928cf3 | Rust | LICENSE (MIT), LICENSE-APACHE | Separate process (candidate) | Not inspected beyond README | Embeddable I2P router; README lists NTCP2/SSU2 transports, I2CP and SAMv3 client protocols, HTTP and SOCKSv5 proxies. No libp2p transport is provided; any bridge is PINGME-owned. |
-| 7 | rust-libp2p | 7105dc9 | Rust | LICENSE (MIT) | Direct dependency | Not yet used (Phase 4) | libp2p 0.58.0, MSRV 1.89. Enable only required features. |
-| 8 | libp2p specs | 5f432e1 | Spec (Markdown) | none at top level | Protocol/specification reference | Reference | License unverified. |
-| 9 | rust-yamux | 057584b | Rust | LICENSE-MIT, LICENSE-APACHE | Direct dependency (transitive, via libp2p-yamux) | Not yet used | `libp2p-yamux` depends on `yamux 0.14`. |
-| 10 | SimpleX Chat | 9d5996d | Haskell | LICENSE (AGPL-3.0) | Architecture reference | Reference only | Copyleft, non-Rust. Not to be linked. |
-| 11 | SimpleXMQ | 81da81c | Haskell | LICENSE (AGPL-3.0) | Architecture reference | Reference only | Same. |
-| 12 | Briar | 8d30232 | Java | LICENSE.txt (GPL) | Architecture reference | Reference only | GitHub mirror of canonical GitLab source. |
+| # | Project | Pinned commit | Language | License files found | Classification | Status in this build |
+|---|---|---|---|---|---|---|
+| 1 | Snow | `043f45f2` | Rust | `LICENSE-MIT`, `LICENSE-APACHE` | **Vendored dependency (used)** | Byte-identical copy in `vendor/snow/` (47 files, no `.git`). Used by `pingme-crypto` for Noise XX and by `libp2p-noise` through `[patch.crates-io]`. Verified by `scripts/verify-vendor.sh`. |
+| 2 | Noise specification | `ecdf084e` | Spec (Markdown) | none at top level | Reference | Used as the protocol reference for pattern/prologue choices; not compiled. Check upstream IPR notice before quoting. |
+| 3 | noise-rust | `ffb4de5b` | Rust | `LICENSE` (Unlicense) | Reference only | Competing Noise implementation; not linked. |
+| 4 | Arti | `1feb307b` | Rust | not verified at pinned tree in this environment | Future Tor adapter | **Not implemented.** All Tor modes return an explicit error; no direct fallback. The nested `arti-corpora` submodule is unreachable from its old pinned ref, so the top-level checkout is pinned but its nested corpus is unavailable. |
+| 5 | Session Router | `54eb48e3` | C++ (CMake) | `LICENSE` (GPL-3.0) | Not suitable for linking | Reference only; GPL and non-Rust. |
+| 6 | Emissary | `0928cf3b` | Rust | `LICENSE` (MIT), `LICENSE-APACHE` | Future I2P adapter/process | **Not implemented.** All I2P modes return an explicit error; no direct fallback. |
+| 7 | rust-libp2p | `7105dc91` | Rust | `LICENSE` (MIT) | **Direct dependency (used)** from crates.io | `libp2p = 0.57.1` with `tokio,tcp,noise,yamux,request-response,identify,macros,json,ed25519,serde`. The pinned submodule (0.58.0, unpublished) is kept as an API reference, not compiled. |
+| 8 | libp2p specs | `5f432e11` | Spec (Markdown) | none at top level | Reference | Not compiled. License unverified at the pinned tree. |
+| 9 | rust-yamux | `057584bf` | Rust | `LICENSE-MIT`, `LICENSE-APACHE` | Transitive dependency | Resolved from crates.io by `libp2p-yamux 0.48.0`; the pinned submodule is not compiled. |
+| 10 | SimpleX Chat | `9d5996d7` | Haskell | `LICENSE` (AGPL-3.0) | Architecture reference | Not linked. Copyleft and non-Rust. |
+| 11 | SimpleXMQ | `81da81c9` | Haskell | `LICENSE` (AGPL-3.0) | Architecture reference | Not linked. |
+| 12 | Briar | `8d302320` | Java | `LICENSE.txt` (GPL) | Architecture reference | Not linked. GitHub mirror of canonical GitLab source. |
 
-## Important caveat on "direct dependency"
+## Why Snow is vendored and integrated
 
-Cargo will resolve Snow and yamux from crates.io as transitive dependencies of libp2p. The
-submodule copies stay untouched as independent, identifiable upstream sources. Whether to
-point Cargo at `third_party/` paths (via `[patch]` or path dependencies) instead is an open
-decision that needs explicit approval, because the pinned checkouts may not match the
-versions libp2p requires.
+PINGME needs a Noise implementation for its own end-to-end identity-bound session, not only
+for the libp2p hop. The pinned upstream Snow commit is copied as ordinary Git-tracked files
+into `vendor/snow/` and consumed as a real Cargo dependency:
 
-## Vendored copies vs submodules
+```toml
+[workspace.dependencies]
+snow = { path = "vendor/snow" }
 
-After running `scripts/vendor-upstream.sh`, these seven are plain files in the repository, byte-identical to
-their pinned commits (upstream git history is not included; URL and SHA are recorded in
-`third_party/VENDORED.tsv`, every file's SHA-256 in `third_party/VENDORED.sha256`):
-Snow, Noise spec, noise-rust, rust-libp2p, libp2p specs, rust-yamux, Emissary.
+[patch.crates-io]
+snow = { path = "vendor/snow" }
+```
 
-These five stay submodules: Arti (host unreachable from the build sandbox, not inspected),
-Session Router (GPL-3.0), SimpleX Chat (AGPL-3.0, about 300 MB), SimpleXMQ (AGPL-3.0), Briar (GPL).
-Their copyleft licenses are a further reason not to copy them into an MIT tree.
+`libp2p-noise 0.47` requires `snow ^0.10`; the patch makes every consumer (PINGME and
+libp2p-noise) compile the vendored 0.10.3 crate. The upstream submodule remains at its
+pinned commit with its URL, history and license files untouched.
 
-Vendoring is an explicit decision by the project owner; it replaces the submodule registration for those
-seven projects. Verify with `scripts/verify-vendored.sh` (add `--upstream` to diff against the originals).
-The Noise spec and libp2p specs have no top-level license file; confirm their terms before redistributing.
+## Vendoring rules
 
-## Integrity checks
+- Only `vendor/snow/` is vendored. It contains no `.git` metadata and is not registered in
+  `.gitmodules`.
+- Every vendored file is tracked as an ordinary Git blob (100644/100755), never a gitlink.
+- `scripts/vendor-upstream.sh` refreshes the copy non-destructively from the pinned
+  submodule (it refuses to run if the submodule is at the wrong commit or dirty).
+- `scripts/verify-vendor.sh` verifies the pinned commit/URL, the absence of submodule
+  metadata, ordinary-file tracking, and a recursive SHA-256 manifest equality with the
+  upstream checkout. Only `.git` is excluded.
 
-`scripts/verify-upstream.sh` (remaining submodules) compares each submodule's checked-out commit with the SHA pinned in the
-superproject and fails on any local modification.
+## Integrity of the remaining submodules
+
+`scripts/verify-upstream.sh` compares every initialized submodule's `HEAD` with the SHA
+pinned in the superproject and fails on local modifications. The CI workflow initializes
+the submodules (excluding Arti, whose nested corpus ref is unreachable) before running it.
+
+## Caveat
+
+Cargo resolves pub crates from crates.io by version, not from `third_party/`. The pinned
+`third_party/` trees are source-of-truth references and are not compiled, except for the
+vendored Snow crate. License review of transitive dependencies is still required; see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

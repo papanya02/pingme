@@ -1,12 +1,15 @@
 # Source collection
 
-Phase 1 is a collection of independent upstream source projects for future research.
+The twelve upstream projects under `third_party/` are independent Git submodules pinned to
+exact commits. They preserve their upstream origin and are never edited.
 
-- Projects are connected as Git submodules, not manually copied source trees.
-- Each submodule preserves its upstream origin and is pinned to a specific commit.
-- No application-level integration has been performed.
-- No upstream source files, manifests, tests, examples, or history have been edited by this collection operation.
-- These submodules are not part of a shared Cargo workspace and are not compiled as part of pingme.
+- Snow is additionally vendored byte-for-byte into `vendor/snow/` and is a real Cargo
+  dependency of this workspace; the submodule remains the verification source of truth.
+- rust-libp2p is used from crates.io (`libp2p 0.57.1`); the pinned submodule is kept as an
+  API reference.
+- The other submodules are architectural/protocol references and are not compiled.
+- Snow vendoring is verified by `scripts/verify-vendor.sh`; remaining submodules by
+  `scripts/verify-upstream.sh`.
 
 Clone with submodules:
 

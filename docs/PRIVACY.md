@@ -1,7 +1,37 @@
-# Privacy (Phase 1 facts only)
+# Privacy
 
-- No network connections, listeners, background services, telemetry or analytics.
-- Default network policy is `maximum-privacy`; `direct-p2p` requires an explicit opt-in flag.
-- Policy is recorded in `config.toml` but not enforced yet, because no transport exists.
-- Diagnostics contain no paths, keys, identities or addresses.
-- No anonymity claim is made. Tor/I2P are not implemented, and the threat model is not written yet.
+PINGME is designed not to need a service provider, but this build makes no anonymity claim.
+
+## What this build does
+
+- Stores identity, contacts and messages locally in SQLite; no telemetry, analytics or
+  crash reporting.
+- Creates invitations locally and shares them only through the user's chosen channel.
+- Uses end-to-end Noise XX encryption between PINGME identities.
+- Starts networking only in `direct-p2p` mode with explicit opt-in.
+- Refuses to start when an anonymizing mode is selected, because Tor and I2P adapters are
+  not implemented. There is no silent direct fallback.
+- Exposes libp2p PeerIds and listen addresses so users can exchange them out-of-band. These
+  are transport identifiers, not identities.
+
+## What this build does not do
+
+- It does not hide IP addresses. `direct-p2p` reveals them to the peer and the network.
+- It does not encrypt the local database at rest.
+- It does not pad, batch or delay traffic.
+- It does not provide plausible deniability, disappearing messages or secure deletion.
+- It does not hide the fact that PINGME is running or that a peer is online.
+- It does not use a DHT, rendezvous server, relay or push service.
+
+## Network modes
+
+The default is `maximum-privacy`. In this build, `maximum-privacy`, `tor-only`, `i2p-only`
+and `tor-and-i2p` cannot start networking; the CLI/TUI prints the reason. Users who
+explicitly want direct connections must run:
+
+```bash
+pingme network set direct-p2p --allow-direct
+```
+
+This is a deliberate, visible choice. See [THREAT_MODEL.md](THREAT_MODEL.md) and
+[NETWORKING.md](NETWORKING.md).

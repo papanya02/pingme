@@ -2,12 +2,23 @@
 
 | Phase | Scope | Status |
 |---|---|---|
-| 0 | Repository inspection | Done (Arti not inspected: host unreachable from sandbox) |
-| 1 | Workspace, config, events, SQLite, CLI, TUI shell | Done; see test results in the PR |
-| 2 | Identity, contacts, QR invitations, key storage (needs encryption-at-rest decision) | Not started |
-| 3 | Message model, outbox, delivery state machine | Not started |
-| 4 | libp2p secure P2P, E2E encryption, acks | Not started |
-| 5 | Reliable delivery | Not started |
-| 6 | Network manager, Tor (Arti), I2P (Emissary), leak tests | Not started |
+| 0 | Repository inspection | Done; Arti's nested corpus submodule is unreachable upstream (documented limitation) |
+| 1 | Workspace, config, events, SQLite, CLI, TUI shell | Done |
+| 2 | Identity, contacts, private invitations, key storage | Done (Ed25519 identity, fingerprints, invitations, contact states) |
+| 3 | Message model, outbox, delivery state machine | Done (persistent outbox, acks, dedup, retries, restart recovery) |
+| 4 | libp2p secure P2P, E2E encryption, acks | Done for direct TCP: libp2p Noise + PINGME Noise XX + identity proof + ack-after-persist |
+| 5 | Reliable delivery | Done (attempts, requeue, recovery, failed state) |
+| 6 | Network manager, Tor (Arti), I2P (Emissary), leak tests | Not started; these modes currently fail explicitly and never fall back |
 | 7 | Groups, attachments, multi-device | Not started |
 | 8 | Desktop client | Not started |
+| 9 | Encryption at rest, key rotation, dependency audit | Not started |
+
+## Near-term priorities
+
+1. At-rest encryption and a passphrase/OS-keychain design.
+2. Tor transport through Arti's public API and I2P through Emissary or a separate process,
+   with leak tests proving no direct fallback.
+3. Automatic address exchange that does not leak contact graphs (still no central server).
+4. Session rekeying and rotation of long-term keys.
+5. Fuzzing of wire parsing and Noise state machines.
+6. Packaging, reproducible builds and dependency auditing.

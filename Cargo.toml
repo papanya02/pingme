@@ -1,8 +1,10 @@
 [workspace]
 resolver = "2"
 members = ["apps/*", "crates/*"]
-# Upstream projects are independent submodules and are never part of this workspace.
-exclude = ["third_party"]
+# third_party/ holds untouched upstream submodules. vendor/snow is the upstream Snow crate
+# incorporated as ordinary tracked files and consumed as a local Cargo dependency; it keeps
+# its own upstream workspace manifest, so it is excluded from the PINGME workspace members.
+exclude = ["third_party", "vendor/snow"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,19 +14,54 @@ rust-version = "1.89"
 repository = "https://github.com/papanya02/pingme"
 
 [workspace.dependencies]
+# Vendored upstream source (byte-identical to the pinned Snow submodule, verified by scripts/verify-vendor.sh)
+snow = { path = "vendor/snow" }
+
 pingme-config = { path = "crates/pingme-config" }
 pingme-events = { path = "crates/pingme-events" }
 pingme-storage = { path = "crates/pingme-storage" }
+pingme-identity = { path = "crates/pingme-identity" }
+pingme-crypto = { path = "crates/pingme-crypto" }
+pingme-messaging = { path = "crates/pingme-messaging" }
+pingme-delivery = { path = "crates/pingme-delivery" }
+pingme-transport = { path = "crates/pingme-transport" }
+pingme-network = { path = "crates/pingme-network" }
 pingme-core = { path = "crates/pingme-core" }
+
+base64 = "0.22"
 clap = { version = "4", features = ["derive"] }
 directories = "5"
+ed25519-dalek = { version = "2.2", features = ["rand_core", "zeroize"] }
+futures = "0.3"
+hex = "0.4"
+libp2p = { version = "=0.57.1", default-features = false, features = [
+    "tokio",
+    "tcp",
+    "noise",
+    "yamux",
+    "request-response",
+    "identify",
+    "macros",
+    "json",
+    "ed25519",
+    "serde",
+] }
+rand_core = { version = "0.6", features = ["getrandom"] }
 ratatui = "0.29"
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
 tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", default-features = false, features = ["sync"] }
 toml = "0.8"
+zeroize = "1"
+
+# Every consumer of Snow (including libp2p-noise, which requires snow ^0.10) is built
+# against the vendored upstream crate rather than a crates.io copy.
+[patch.crates-io]
+snow = { path = "vendor/snow" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

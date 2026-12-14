@@ -18,3 +18,7 @@ Initial license inventory for independent upstream submodules. This is not legal
 | Briar | GPL-3.0-or-later | GitHub repository is a mirror; preserve canonical notices. |
 
 Do not homogenize licenses, remove LICENSE/COPYING/NOTICE files, or assume the parent project's license applies to submodules. Re-check exact license files at pinned commits before any later phase uses source code.
+
+The only upstream project currently vendored and compiled is Snow (`vendor/snow/`,
+MIT OR Apache-2.0), with both license files copied unchanged. `libp2p` and its crates are
+resolved from crates.io under their declared licenses (see `docs/THIRD_PARTY_NOTICES.md`).

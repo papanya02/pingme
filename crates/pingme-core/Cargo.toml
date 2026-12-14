@@ -5,15 +5,24 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+repository.workspace = true
 
 [dependencies]
 pingme-config.workspace = true
+pingme-crypto.workspace = true
+pingme-delivery.workspace = true
 pingme-events.workspace = true
+pingme-identity.workspace = true
+pingme-messaging.workspace = true
+pingme-network.workspace = true
 pingme-storage.workspace = true
+pingme-transport.workspace = true
 thiserror.workspace = true
+tokio = { workspace = true, features = ["rt", "macros", "sync", "time"] }
 
 [dev-dependencies]
 tempfile.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
 
 [lints]
 workspace = true

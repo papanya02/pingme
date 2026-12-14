@@ -18,6 +18,12 @@ All entries are independent Git submodules pinned to exact commits.
 | Briar (GitHub mirror) | [upstream](https://github.com/briar/briar) | `third_party/messaging/briar` | `8d30232061ceed195e9e1a3cfab07fd79a600b01` | GPL-3.0-or-later; canonical GitLab source |
 
 Notes:
-- Arti is pinned to the upstream v2.9.0 commit; official remote is GitLab.
+- Snow is also vendored to `vendor/snow/` and compiled as a local dependency; the submodule
+  remains pinned and is the source of truth for verification.
+- rust-libp2p is linked from crates.io as `libp2p 0.57.1`; the pinned submodule is an API
+  reference.
+- Arti is pinned to the upstream v2.9.0 commit; official remote is GitLab. Its nested
+  `arti-corpora` submodule ref is no longer served upstream, so a recursive checkout can
+  fail for that nested submodule.
 - Briar's GitHub repository is an upstream-maintained mirror of its canonical GitLab source.
 - License labels are an initial inventory, not legal advice. Verify exact notices at the pinned commits before reuse.

@@ -1,0 +1,15 @@
+[package]
+name = "pingme-transport"
+description = "PINGME transport policy enforcement: explicit transport plans, no silent direct fallback"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+pingme-config.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

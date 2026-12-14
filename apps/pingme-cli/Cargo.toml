@@ -5,6 +5,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+repository.workspace = true
 
 [[bin]]
 name = "pingme"
@@ -13,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 clap.workspace = true
 pingme-core.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "signal", "sync", "time"] }
 
 [lints]
 workspace = true

@@ -1,7 +1,8 @@
 //! Configuration and explicit network policy for PINGME.
 //!
-//! The configuration only *records* policy. Enforcement belongs to the network
-//! manager (Phase 6); no transport exists yet in this build.
+//! The configuration records policy; `pingme-transport` and `pingme-network` enforce it.
+//! Only `direct-p2p` (with explicit opt-in) has an implemented transport in this build;
+//! every other mode fails explicitly and never falls back to a direct connection.
 
 use std::fmt;
 use std::fs;
@@ -221,7 +222,20 @@ fn write_private_atomic(path: &Path, bytes: &[u8]) -> Result<(), ConfigError> {
     f.write_all(bytes).map_err(io_err(&tmp))?;
     f.sync_all().map_err(io_err(&tmp))?;
     drop(f);
-    fs::rename(&tmp, path).map_err(io_err(path))
+    // `rename` replaces an existing destination atomically on Unix. On Windows it fails
+    // when the destination exists, so fall back to removing the old file first. The
+    // fallback is not atomic, but the configuration file contains no secrets.
+    match fs::rename(&tmp, path) {
+        Ok(()) => Ok(()),
+        Err(first) => {
+            if path.exists() {
+                fs::remove_file(path).map_err(io_err(path))?;
+                fs::rename(&tmp, path).map_err(io_err(path))
+            } else {
+                Err(io_err(path)(first))
+            }
+        }
+    }
 }
 
 #[cfg(test)]

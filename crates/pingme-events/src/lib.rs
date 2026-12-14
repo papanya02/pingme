@@ -11,8 +11,52 @@ const CAPACITY: usize = 64;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
     Initialized,
-    Opened { schema_version: u32 },
-    NetworkModeChanged { mode: NetworkMode },
+    Opened {
+        schema_version: u32,
+    },
+    NetworkModeChanged {
+        mode: NetworkMode,
+    },
+    /// A local PINGME identity was created (first run or schema upgrade).
+    IdentityCreated {
+        fingerprint: String,
+    },
+    /// A contact was added from an invitation (initial status `pending`).
+    ContactAdded {
+        fingerprint: String,
+        display_name: String,
+    },
+    /// A contact's status changed (`accepted`, `rejected` or `pending`).
+    ContactStatusChanged {
+        fingerprint: String,
+        status: String,
+    },
+    /// An outgoing message was persisted in the outbox.
+    MessageQueued {
+        id: String,
+        conversation: String,
+    },
+    /// An outgoing message was acknowledged by the recipient and marked `delivered`.
+    MessageDelivered {
+        id: String,
+        conversation: String,
+    },
+    /// An outgoing delivery attempt failed (the message may have been requeued).
+    MessageDeliveryFailed {
+        id: String,
+        conversation: String,
+    },
+    /// An authenticated incoming message was stored (never emitted for duplicates).
+    MessageReceived {
+        id: String,
+        conversation: String,
+    },
+    /// The libp2p network node started.
+    NetworkStarted {
+        mode: NetworkMode,
+    },
+    /// The libp2p network node stopped.
+    NetworkStopped,
 }
 
 #[derive(Debug, Clone)]
