@@ -12,3 +12,4 @@ jobs:
       - run: cargo test --workspace
       - run: git submodule update --init --depth 1 $(git config -f .gitmodules --get-regexp path | awk '{print $2}' | grep -v arti)
       - run: scripts/verify-upstream.sh
+      - run: if [ -f third_party/VENDORED.sha256 ]; then scripts/verify-vendored.sh; fi

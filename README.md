@@ -13,3 +13,5 @@ cargo test --workspace
 
 Requires Rust 1.89+. Upstream projects live in `third_party/` as untouched submodules; see
 [docs/UPSTREAM_INTEGRATION.md](docs/UPSTREAM_INTEGRATION.md). Verify them with `scripts/verify-upstream.sh`.
+
+To store the key upstream projects (Snow, libp2p, yamux, Noise, Emissary) as full files instead of submodules, run `scripts/vendor-upstream.sh` and commit; see [third_party notes](docs/UPSTREAM_INTEGRATION.md).
