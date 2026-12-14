@@ -27,7 +27,22 @@ point Cargo at `third_party/` paths (via `[patch]` or path dependencies) instead
 decision that needs explicit approval, because the pinned checkouts may not match the
 versions libp2p requires.
 
+## Vendored copies vs submodules
+
+After running `scripts/vendor-upstream.sh`, these seven are plain files in the repository, byte-identical to
+their pinned commits (upstream git history is not included; URL and SHA are recorded in
+`third_party/VENDORED.tsv`, every file's SHA-256 in `third_party/VENDORED.sha256`):
+Snow, Noise spec, noise-rust, rust-libp2p, libp2p specs, rust-yamux, Emissary.
+
+These five stay submodules: Arti (host unreachable from the build sandbox, not inspected),
+Session Router (GPL-3.0), SimpleX Chat (AGPL-3.0, about 300 MB), SimpleXMQ (AGPL-3.0), Briar (GPL).
+Their copyleft licenses are a further reason not to copy them into an MIT tree.
+
+Vendoring is an explicit decision by the project owner; it replaces the submodule registration for those
+seven projects. Verify with `scripts/verify-vendored.sh` (add `--upstream` to diff against the originals).
+The Noise spec and libp2p specs have no top-level license file; confirm their terms before redistributing.
+
 ## Integrity checks
 
-`scripts/verify-upstream.sh` compares each submodule's checked-out commit with the SHA pinned in the
+`scripts/verify-upstream.sh` (remaining submodules) compares each submodule's checked-out commit with the SHA pinned in the
 superproject and fails on any local modification.
