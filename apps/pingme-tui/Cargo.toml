@@ -1,0 +1,23 @@
+[package]
+name = "pingme-tui"
+description = "PINGME terminal user interface"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "pingme_tui"
+path = "src/lib.rs"
+
+[[bin]]
+name = "pingme-tui"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+pingme-core.workspace = true
+ratatui.workspace = true
+
+[lints]
+workspace = true

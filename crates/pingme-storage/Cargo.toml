@@ -1,0 +1,17 @@
+[package]
+name = "pingme-storage"
+description = "Local-first SQLite storage with versioned migrations"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+rusqlite.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

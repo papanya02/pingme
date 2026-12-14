@@ -1,0 +1,34 @@
+[workspace]
+resolver = "2"
+members = ["apps/*", "crates/*"]
+# Upstream projects are independent submodules and are never part of this workspace.
+exclude = ["third_party"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.89"
+repository = "https://github.com/papanya02/pingme"
+
+[workspace.dependencies]
+pingme-config = { path = "crates/pingme-config" }
+pingme-events = { path = "crates/pingme-events" }
+pingme-storage = { path = "crates/pingme-storage" }
+pingme-core = { path = "crates/pingme-core" }
+clap = { version = "4", features = ["derive"] }
+directories = "5"
+ratatui = "0.29"
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", default-features = false, features = ["sync"] }
+toml = "0.8"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
