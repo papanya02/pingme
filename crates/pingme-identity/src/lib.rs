@@ -29,6 +29,8 @@ pub const MAX_LABEL_LEN: usize = 64;
 
 const INVITE_VERSION: u8 = 1;
 const FINGERPRINT_DOMAIN: &[u8] = b"pingme/identity-fingerprint/v1";
+/// Domain separator for the out-of-band safety number.
+pub const SAFETY_NUMBER_DOMAIN: &[u8] = b"pingme/safety-number/v1";
 
 #[derive(Debug, thiserror::Error)]
 pub enum IdentityError {
@@ -126,6 +128,67 @@ impl PublicIdentity {
             .verify_strict(message, &Signature::from_bytes(signature))
             .map_err(|_| IdentityError::BadSignature)
     }
+}
+
+/// A safety number both contacts can derive identically and compare over a separate,
+/// trusted channel. It is the SHA-256 of a domain separator and both public keys in
+/// canonical (sorted) order, rendered as decimal digits in groups of five — the same
+/// presentation SimpleX uses, which is easier to read aloud than hex.
+pub fn safety_number(a: &PublicIdentity, b: &PublicIdentity) -> String {
+    let (lo, hi) = if a.as_bytes() <= b.as_bytes() {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    let mut hasher = Sha256::new();
+    hasher.update(SAFETY_NUMBER_DOMAIN);
+    hasher.update(lo.as_bytes());
+    hasher.update(hi.as_bytes());
+    let digest: [u8; FINGERPRINT_LEN] = hasher.finalize().into();
+    group_digits(&decimal_u256(&digest))
+}
+
+/// Normalize user input for comparison: keep only decimal digits.
+pub fn normalize_safety_number(input: &str) -> String {
+    input.chars().filter(char::is_ascii_digit).collect()
+}
+
+/// Convert a 32-byte big-endian integer to its decimal representation without
+/// pulling in a big-integer dependency.
+fn decimal_u256(bytes: &[u8; 32]) -> String {
+    const BASE: u64 = 1_000_000_000;
+    let mut n = *bytes;
+    let mut chunks: Vec<u32> = Vec::new();
+    while n.iter().any(|&byte| byte != 0) {
+        let mut remainder: u64 = 0;
+        for byte in n.iter_mut() {
+            let current = (remainder << 8) | u64::from(*byte);
+            *byte = (current / BASE) as u8;
+            remainder = current % BASE;
+        }
+        chunks.push(remainder as u32);
+    }
+    if chunks.is_empty() {
+        return "0".to_owned();
+    }
+    let mut out = String::new();
+    for (index, chunk) in chunks.iter().rev().enumerate() {
+        if index == 0 {
+            out.push_str(&chunk.to_string());
+        } else {
+            out.push_str(&format!("{chunk:09}"));
+        }
+    }
+    out
+}
+
+fn group_digits(digits: &str) -> String {
+    digits
+        .as_bytes()
+        .chunks(5)
+        .map(|chunk| std::str::from_utf8(chunk).unwrap_or_default())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 impl std::fmt::Display for PublicIdentity {
@@ -410,6 +473,31 @@ mod tests {
         // Two invitations for the same identity differ (fresh nonce).
         let other = Invitation::new(public, None).unwrap();
         assert_ne!(other.nonce(), invite.nonce());
+    }
+
+    #[test]
+    fn safety_number_is_symmetric_grouped_and_deterministic() {
+        let alice = Identity::from_seed_bytes(&[1u8; 32]).public();
+        let bob = Identity::from_seed_bytes(&[2u8; 32]).public();
+        let code = safety_number(&alice, &bob);
+        assert_eq!(code, safety_number(&bob, &alice));
+        let groups: Vec<&str> = code.split(' ').collect();
+        assert!(groups.len() > 10);
+        for group in &groups[..groups.len() - 1] {
+            assert_eq!(group.len(), 5);
+            assert!(group.chars().all(|c| c.is_ascii_digit()));
+        }
+        assert!(groups
+            .last()
+            .map(|g| !g.is_empty() && g.len() <= 5)
+            .unwrap());
+        assert_eq!(
+            normalize_safety_number(&code).len(),
+            code.replace(' ', "").len()
+        );
+        // A different pair produces a different code.
+        let carol = Identity::from_seed_bytes(&[3u8; 32]).public();
+        assert_ne!(code, safety_number(&alice, &carol));
     }
 
     #[test]

@@ -16,6 +16,19 @@ and which guarantees are intentionally absent.
   signed by any third party. Anyone who obtains an invitation can attempt to contact you;
   you must still accept them.
 
+### Safety numbers
+
+- Safety number: `SHA-256("pingme/safety-number/v1" || min(pk) || max(pk))` over the two
+  32-byte Ed25519 public keys in sorted order, rendered as decimal digits in groups of
+  five. Both contacts derive exactly the same value.
+- `pingme verify <contact> <code>` compares only the decimal digits, records
+  `contacts.verified = 1` and `verified_at`, and refuses a mismatch.
+- A contact is a fingerprint (key hash), so a different key is a different contact and is
+  never silently merged into an existing one. Adding an invitation for a key that already
+  exists prints a duplicate-key warning instead of creating a second entry.
+- Verification is a local assertion: it says "the user compared this number", not "the
+  remote software is trustworthy".
+
 ### End-to-end session
 
 - Pattern: `Noise_XX_25519_ChaChaPoly_BLAKE2s` via the vendored upstream Snow 0.10.3.
@@ -39,6 +52,8 @@ and which guarantees are intentionally absent.
   XX layer and its identity proof.
 - A libp2p peer that is already bound to a different PINGME identity in the same process is
   refused.
+- A transport peer that fails 10 handshakes or decryptions is cut off for the lifetime of
+  that connection. The counter is in memory only and resets when the process restarts.
 
 ## Delivery security properties
 
@@ -55,10 +70,20 @@ and which guarantees are intentionally absent.
 - SQLite (bundled), WAL, `synchronous=FULL`, foreign keys enabled.
 - Schema migrations are append-only and transactional; databases from a newer build are
   refused.
-- **The database is not encrypted at rest.** Anyone with access to the user's files can
-  read the identity seed, contacts and message history. File permissions are the only
-  protection.
-- Backups are not implemented. Copying the data directory copies the identity seed.
+- **At-rest encryption is opt-in.** `pingme lock on` derives a 32-byte key with Argon2id
+  (64 MiB, 3 iterations, 1 lane) from the user's passphrase and a random 16-byte salt,
+  then seals the identity seed and every message body with XChaCha20-Poly1305. Each value
+  uses a fresh 24-byte nonce and associated data that binds it to its role
+  (`identity-seed` / `message-body` / `check`), so blobs cannot be swapped.
+- The salt and a key-check value live in `settings`; neither reveals the passphrase. A
+  wrong passphrase fails authentication and opens nothing.
+- **Metadata is not encrypted.** Contact names, public keys, fingerprints, timestamps,
+  delivery states, peer addresses and the schema remain readable by anyone who can read
+  the file. The lock is not full-database or full-disk encryption.
+- **There is no passphrase recovery.** Losing it means losing the identity seed and the
+  message bodies. `pingme lock off` decrypts them again (after a `yes` confirmation).
+- Backups are not implemented. Copying the data directory copies the identity seed
+  (plaintext or sealed, depending on the lock state).
 
 ## Transport privacy
 
@@ -71,11 +96,12 @@ and which guarantees are intentionally absent.
 ## Known limitations
 
 - No independent security audit.
-- No at-rest encryption.
+- At-rest encryption covers the identity seed and message bodies, not metadata or the
+  SQLite file as a whole.
 - No forward-secret long-term identity rotation; a new process gets a new transport key but
   retains the same PINGME identity.
 - No protection against a compromised endpoint, keylogger, screen capture or malicious
-  local process.
+  local process (including a process that can read the unlocked passphrase).
 - No traffic-analysis resistance, padding or cover traffic.
 - No protection at the IP layer in direct mode.
 - No deniability, disappearing messages, or secure deletion.

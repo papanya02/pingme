@@ -17,7 +17,7 @@ use pingme_network::{
     format_listen_addr, parse_multiaddr, parse_peer_id, IncomingHandler, IncomingMessage,
     NetworkError, Node, NodeConfig, SendRequest,
 };
-use pingme_storage::{Storage, StorageError};
+use pingme_storage::Storage;
 use pingme_transport::TransportError;
 
 pub use pingme_config::{Config, ConfigError, NetworkMode};
@@ -25,6 +25,7 @@ pub use pingme_events::{Event, EventBus};
 pub use pingme_messaging::{MAX_BODY_BYTES, PROTOCOL_NAME};
 pub use pingme_storage::{
     ContactRecord, ContactStatus, ConversationSummary, DeliveryState, Direction, MessageRecord,
+    StorageError, StoredIdentity,
 };
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -76,6 +77,10 @@ pub enum Error {
     NetworkNotStarted,
     #[error("the network node is already running")]
     NetworkAlreadyStarted,
+    #[error(
+        "the safety number does not match; check the code over a separate channel and try again"
+    )]
+    SafetyNumberMismatch,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -91,6 +96,8 @@ pub struct Status {
     pub identity_fingerprint: Option<String>,
     /// Whether a libp2p node is running in this process.
     pub network_active: bool,
+    /// Whether the identity seed and message bodies are encrypted at rest.
+    pub database_encrypted_at_rest: bool,
 }
 
 /// Deliberately contains no paths, keys or addresses.
@@ -183,11 +190,20 @@ impl App {
     /// Open an existing data directory. A schema-v1 database has no identity yet; one is
     /// generated once and stored. In-flight outbox messages are recovered for retry.
     pub fn open(config: Config) -> Result<Self> {
+        Self::open_with_passphrase(config, None)
+    }
+
+    /// Open an existing data directory, unlocking at-rest encryption with `passphrase`
+    /// when one is supplied.
+    pub fn open_with_passphrase(config: Config, passphrase: Option<&str>) -> Result<Self> {
         if !Self::is_initialized(&config) {
             return Err(Error::NotInitialized);
         }
         config.validate()?;
-        let storage = Storage::open(&config.db_path())?;
+        let storage = match passphrase {
+            Some(passphrase) => Storage::open_with_passphrase(&config.db_path(), passphrase)?,
+            None => Storage::open(&config.db_path())?,
+        };
         let events = EventBus::new();
         events.publish(Event::Opened {
             schema_version: storage.schema_version()?,
@@ -247,14 +263,21 @@ impl App {
     }
 
     pub fn status(&self) -> Result<Status> {
-        let created_at_unix = self
-            .storage()?
-            .get_setting(CREATED_AT_KEY)?
-            .and_then(|v| v.parse().ok())
-            .ok_or(Error::CorruptSetting(CREATED_AT_KEY))?;
+        let (created_at_unix, schema_version, database_encrypted_at_rest) = {
+            let storage = self.storage()?;
+            let created_at_unix = storage
+                .get_setting(CREATED_AT_KEY)?
+                .and_then(|v| v.parse().ok())
+                .ok_or(Error::CorruptSetting(CREATED_AT_KEY))?;
+            (
+                created_at_unix,
+                storage.schema_version()?,
+                storage.is_encrypted()?,
+            )
+        };
         Ok(Status {
             version: VERSION,
-            schema_version: self.storage()?.schema_version()?,
+            schema_version,
             network_mode: self.config.network_mode,
             direct_p2p_opt_in: self.config.direct_p2p_opt_in,
             created_at_unix,
@@ -263,20 +286,54 @@ impl App {
                 .as_ref()
                 .map(|id| id.public().fingerprint_hex()),
             network_active: self.network.is_some(),
+            database_encrypted_at_rest,
         })
     }
 
     pub fn diagnostics(&self) -> Result<Diagnostics> {
+        let (schema_version, database_encrypted_at_rest) = {
+            let storage = self.storage()?;
+            (storage.schema_version()?, storage.is_encrypted()?)
+        };
         Ok(Diagnostics {
             version: VERSION,
             os: std::env::consts::OS,
             arch: std::env::consts::ARCH,
-            schema_version: self.storage()?.schema_version()?,
-            database_encrypted_at_rest: false,
+            schema_version,
+            database_encrypted_at_rest,
             network_mode: self.config.network_mode,
             network_components_active: self.network.is_some(),
             identity_present: self.identity.is_some(),
         })
+    }
+
+    // ------------------------------------------------------------------ at-rest lock
+
+    /// Whether the database at `config` is encrypted at rest. Works without a passphrase.
+    pub fn database_encrypted(config: &Config) -> Result<bool> {
+        if !Self::is_initialized(config) {
+            return Ok(false);
+        }
+        Ok(Storage::encryption_status(&config.db_path())?)
+    }
+
+    /// Whether the currently open database is encrypted at rest.
+    pub fn lock_enabled(&self) -> Result<bool> {
+        Ok(self.storage()?.is_encrypted()?)
+    }
+
+    /// Seal the identity seed and all message bodies with a passphrase-derived key.
+    pub fn enable_lock(&mut self, passphrase: &str) -> Result<()> {
+        self.storage()?.enable_encryption(passphrase)?;
+        self.events.publish(Event::LockChanged { enabled: true });
+        Ok(())
+    }
+
+    /// Remove at-rest encryption. The database must already be unlocked.
+    pub fn disable_lock(&mut self) -> Result<()> {
+        self.storage()?.disable_encryption()?;
+        self.events.publish(Event::LockChanged { enabled: false });
+        Ok(())
     }
 
     /// Record a new network policy. Selecting `direct-p2p` requires `allow_direct`.
@@ -377,6 +434,72 @@ impl App {
 
     pub fn reject_contact(&self, fingerprint: &str) -> Result<()> {
         self.set_contact_status(fingerprint, ContactStatus::Rejected)
+    }
+
+    /// If an invitation belongs to a contact already in the database, return that contact.
+    /// Used to warn about re-adding the same identity key under a different name.
+    pub fn contact_for_invitation(
+        &self,
+        encoded_invitation: &str,
+    ) -> Result<Option<ContactRecord>> {
+        let invitation = Invitation::parse(encoded_invitation)?;
+        let fingerprint = invitation.public_identity().fingerprint_hex();
+        Ok(self.storage()?.get_contact(&fingerprint)?)
+    }
+
+    /// The label carried inside an invitation, if any (validates the token).
+    pub fn invitation_label(&self, encoded_invitation: &str) -> Result<Option<String>> {
+        Ok(Invitation::parse(encoded_invitation)?
+            .label()
+            .map(str::to_owned))
+    }
+
+    /// The safety number both contacts derive identically from their two public keys.
+    pub fn safety_number(&self, fingerprint: &str) -> Result<String> {
+        let contact = self.get_contact(fingerprint)?;
+        let key: [u8; 32] = contact
+            .public_key
+            .as_slice()
+            .try_into()
+            .map_err(|_| Error::CorruptIdentity)?;
+        let other = PublicIdentity::from_slice(&key)?;
+        Ok(pingme_identity::safety_number(
+            &self.public_identity()?,
+            &other,
+        ))
+    }
+
+    /// Confirm that the user compared the safety number over a separate channel.
+    /// `code` may contain spaces or punctuation; only decimal digits are compared.
+    pub fn verify_contact(&self, fingerprint: &str, code: &str) -> Result<()> {
+        let expected = self.safety_number(fingerprint)?;
+        let expected_digits = pingme_identity::normalize_safety_number(&expected);
+        let supplied_digits = pingme_identity::normalize_safety_number(code);
+        if supplied_digits != expected_digits {
+            return Err(Error::SafetyNumberMismatch);
+        }
+        let changed = self
+            .storage()?
+            .set_contact_verified(fingerprint, true, unix_now()?)?;
+        if !changed {
+            return Err(Error::ContactNotFound(fingerprint.to_owned()));
+        }
+        self.events.publish(Event::ContactVerified {
+            fingerprint: fingerprint.to_owned(),
+        });
+        Ok(())
+    }
+
+    /// Delete a contact and its entire conversation. Returns the number of removed messages.
+    pub fn forget_contact(&self, fingerprint: &str) -> Result<usize> {
+        let removed = self
+            .storage()?
+            .delete_contact(fingerprint)?
+            .ok_or_else(|| Error::ContactNotFound(fingerprint.to_owned()))?;
+        self.events.publish(Event::ContactRemoved {
+            fingerprint: fingerprint.to_owned(),
+        });
+        Ok(removed)
     }
 
     // ------------------------------------------------------------------ messages
@@ -722,8 +845,9 @@ mod tests {
             s.identity_fingerprint.as_deref(),
             Some(fingerprint.as_str())
         );
-        assert_eq!(s.schema_version, 2);
+        assert_eq!(s.schema_version, 4);
         assert!(!s.network_active);
+        assert!(!s.database_encrypted_at_rest);
 
         let again = App::open(Config::load(d.path().join("data")).unwrap()).unwrap();
         assert_eq!(again.fingerprint_hex().unwrap(), fingerprint);
@@ -899,5 +1023,154 @@ mod tests {
                 .await,
             Err(Error::NetworkNotStarted)
         ));
+    }
+
+    #[test]
+    fn safety_number_is_identical_on_both_sides_and_verifies_contacts() {
+        let alice_dir = tempfile::tempdir().unwrap();
+        let bob_dir = tempfile::tempdir().unwrap();
+        let alice = App::init(cfg(&alice_dir)).unwrap();
+        let bob = App::init(cfg(&bob_dir)).unwrap();
+
+        let alice_invite = alice.create_invitation(Some("Alice".into())).unwrap();
+        let bob_invite = bob.create_invitation(Some("Bob".into())).unwrap();
+        let bob_contact = bob.add_contact(&alice_invite, None, None, None).unwrap();
+        let alice_contact = alice.add_contact(&bob_invite, None, None, None).unwrap();
+
+        // Both sides compute exactly the same safety number.
+        let on_bob = bob.safety_number(&bob_contact.fingerprint).unwrap();
+        let on_alice = alice.safety_number(&alice_contact.fingerprint).unwrap();
+        assert_eq!(on_bob, on_alice);
+        assert!(!bob_contact.verified);
+        assert_eq!(bob_contact.verified_at, None);
+
+        // A wrong code is rejected and does not mark the contact verified.
+        assert!(matches!(
+            bob.verify_contact(&bob_contact.fingerprint, "00000 00000"),
+            Err(Error::SafetyNumberMismatch)
+        ));
+        assert!(!bob.get_contact(&bob_contact.fingerprint).unwrap().verified);
+
+        // The code may be pasted with or without spaces.
+        let compact: String = on_bob.chars().filter(|c| *c != ' ').collect();
+        let mut rx = bob.events().subscribe();
+        bob.verify_contact(&bob_contact.fingerprint, &compact)
+            .unwrap();
+        let verified = bob.get_contact(&bob_contact.fingerprint).unwrap();
+        assert!(verified.verified);
+        assert!(verified.verified_at.is_some());
+        assert_eq!(
+            rx.try_recv().ok(),
+            Some(Event::ContactVerified {
+                fingerprint: bob_contact.fingerprint.clone()
+            })
+        );
+
+        // A changed invitation still resolves to the same existing contact.
+        let again = alice.create_invitation(Some("Alice".into())).unwrap();
+        assert_eq!(
+            bob.contact_for_invitation(&again)
+                .unwrap()
+                .map(|c| c.fingerprint),
+            Some(bob_contact.fingerprint.clone())
+        );
+        assert_eq!(
+            bob.invitation_label(&alice_invite).unwrap().as_deref(),
+            Some("Alice")
+        );
+    }
+
+    #[test]
+    fn forget_contact_removes_messages_and_emits_event() {
+        let d = tempfile::tempdir().unwrap();
+        let app = App::init(cfg(&d)).unwrap();
+        let other = Identity::generate().public();
+        let invite = Invitation::new(other, None).unwrap().encode().unwrap();
+        let contact = app.add_contact(&invite, None, None, None).unwrap();
+        app.accept_contact(&contact.fingerprint).unwrap();
+        app.enqueue_message(&contact.fingerprint, "hello").unwrap();
+        assert_eq!(app.list_messages(&contact.fingerprint).unwrap().len(), 1);
+
+        let mut rx = app.events().subscribe();
+        let removed = app.forget_contact(&contact.fingerprint).unwrap();
+        assert_eq!(removed, 1);
+        assert!(app.list_contacts().unwrap().is_empty());
+        assert!(app.list_messages(&contact.fingerprint).unwrap().is_empty());
+        assert!(matches!(
+            app.forget_contact(&contact.fingerprint),
+            Err(Error::ContactNotFound(_))
+        ));
+        assert_eq!(
+            rx.try_recv().ok(),
+            Some(Event::ContactRemoved {
+                fingerprint: contact.fingerprint
+            })
+        );
+    }
+
+    #[test]
+    fn lock_encrypts_at_rest_and_requires_the_passphrase_to_reopen() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("data");
+        let fingerprint;
+        let peer_fingerprint;
+        let message_id;
+        {
+            let mut app = App::init(cfg(&d)).unwrap();
+            fingerprint = app.fingerprint_hex().unwrap();
+            let other = Identity::generate().public();
+            let invite = Invitation::new(other, None).unwrap().encode().unwrap();
+            let contact = app.add_contact(&invite, None, None, None).unwrap();
+            peer_fingerprint = contact.fingerprint.clone();
+            app.accept_contact(&contact.fingerprint).unwrap();
+            message_id = app
+                .enqueue_message(&contact.fingerprint, "secret")
+                .unwrap()
+                .id;
+            assert!(!app.lock_enabled().unwrap());
+
+            let mut rx = app.events().subscribe();
+            app.enable_lock("hunter2 correct horse").unwrap();
+            assert_eq!(
+                rx.try_recv().ok(),
+                Some(Event::LockChanged { enabled: true })
+            );
+            assert!(app.lock_enabled().unwrap());
+            assert!(app.status().unwrap().database_encrypted_at_rest);
+            assert!(app.diagnostics().unwrap().database_encrypted_at_rest);
+            // While unlocked, the same process still reads its data.
+            assert_eq!(
+                app.list_messages(&contact.fingerprint).unwrap()[0].body,
+                "secret"
+            );
+        }
+
+        let config = Config::load(path.clone()).unwrap();
+        assert!(App::database_encrypted(&config).unwrap());
+        assert!(matches!(
+            App::open(config.clone()),
+            Err(Error::Storage(StorageError::Locked))
+        ));
+        assert!(matches!(
+            App::open_with_passphrase(config.clone(), Some("wrong")),
+            Err(Error::Storage(StorageError::WrongPassphrase))
+        ));
+
+        let mut reopened =
+            App::open_with_passphrase(config.clone(), Some("hunter2 correct horse")).unwrap();
+        assert_eq!(reopened.fingerprint_hex().unwrap(), fingerprint);
+        let messages = reopened.list_messages(&peer_fingerprint).unwrap();
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].id, message_id);
+        assert_eq!(messages[0].body, "secret");
+
+        reopened.disable_lock().unwrap();
+        assert!(!reopened.lock_enabled().unwrap());
+        drop(reopened);
+
+        // Encryption is gone: a plain open works again.
+        let plain = App::open(config).unwrap();
+        assert_eq!(plain.fingerprint_hex().unwrap(), fingerprint);
+        assert!(!App::database_encrypted(plain.config()).unwrap());
     }
 }

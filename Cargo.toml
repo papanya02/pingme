@@ -28,7 +28,9 @@ pingme-transport = { path = "crates/pingme-transport" }
 pingme-network = { path = "crates/pingme-network" }
 pingme-core = { path = "crates/pingme-core" }
 
+argon2 = "0.5"
 base64 = "0.22"
+chacha20poly1305 = "0.10"
 clap = { version = "4", features = ["derive"] }
 directories = "5"
 ed25519-dalek = { version = "2.2", features = ["rand_core", "zeroize"] }
@@ -48,6 +50,7 @@ libp2p = { version = "=0.57.1", default-features = false, features = [
 ] }
 rand_core = { version = "0.6", features = ["getrandom"] }
 ratatui = "0.29"
+rpassword = "7"
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -56,7 +59,7 @@ tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", default-features = false, features = ["sync"] }
 toml = "0.8"
-zeroize = "1"
+zeroize = { version = "1", features = ["derive"] }
 
 # Every consumer of Snow (including libp2p-noise, which requires snow ^0.10) is built
 # against the vendored upstream crate rather than a crates.io copy.

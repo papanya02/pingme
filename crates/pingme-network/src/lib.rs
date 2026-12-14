@@ -61,6 +61,9 @@ pub const MAX_WIRE_BYTES: usize = 128 * 1024;
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// Upper bound on half-finished inbound handshakes kept in memory.
 pub const MAX_PENDING_HANDSHAKES: usize = 64;
+/// Stop answering a transport peer after this many failed handshakes or decryptions.
+/// The counter is in memory only and is cleared when the connection closes.
+pub const MAX_AUTH_FAILURES: u32 = 10;
 /// Identify protocol version string.
 const IDENTIFY_PROTOCOL: &str = "/pingme/1";
 
@@ -209,6 +212,7 @@ struct NodeState {
     handler: IncomingHandler,
     sessions: HashMap<PeerId, SessionEntry>,
     inbound_pending: HashMap<PeerId, Handshake>,
+    auth_failures: HashMap<PeerId, u32>,
     outbound: Option<OutboundOp>,
     queue: VecDeque<PendingSend>,
     pending_listen: Option<oneshot::Sender<Result<Multiaddr, NetworkError>>>,
@@ -262,6 +266,7 @@ impl Node {
             handler: config.handler,
             sessions: HashMap::new(),
             inbound_pending: HashMap::new(),
+            auth_failures: HashMap::new(),
             outbound: None,
             queue: VecDeque::new(),
             pending_listen: None,
@@ -354,6 +359,7 @@ fn handle_swarm_event(
         }
         SwarmEvent::ConnectionClosed { peer_id, .. } => {
             state.inbound_pending.remove(&peer_id);
+            state.auth_failures.remove(&peer_id);
         }
         SwarmEvent::Behaviour(BehaviourEvent::Pingme(event)) => match event {
             request_response::Event::Message { peer, message, .. } => match message {
@@ -407,10 +413,24 @@ fn handle_inbound_request(
     peer: PeerId,
     request: WireRequest,
 ) -> WireResponse {
-    match request {
+    if state.auth_failures.get(&peer).copied().unwrap_or(0) >= MAX_AUTH_FAILURES {
+        return error_response("too_many_failures");
+    }
+    let response = match request {
         WireRequest::Handshake { data } => handle_inbound_handshake(state, peer, &data),
         WireRequest::Secure { data } => handle_inbound_secure(state, peer, &data),
+    };
+    match &response {
+        WireResponse::Error { code } if code != "busy" => {
+            let failures = state.auth_failures.entry(peer).or_insert(0);
+            *failures = failures.saturating_add(1);
+        }
+        WireResponse::Error { .. } => {}
+        _ => {
+            state.auth_failures.remove(&peer);
+        }
     }
+    response
 }
 
 fn handle_inbound_handshake(state: &mut NodeState, peer: PeerId, data: &str) -> WireResponse {
@@ -1040,5 +1060,47 @@ mod tests {
                 "mode {mode} opt_in={opt_in} must be refused"
             );
         }
+    }
+
+    #[test]
+    fn repeated_auth_failures_are_capped_per_peer() {
+        let peer = Keypair::generate_ed25519().public().to_peer_id();
+        let mut state = NodeState {
+            identity: Identity::generate(),
+            handler: Arc::new(|_: IncomingMessage| Ok(())),
+            sessions: HashMap::new(),
+            inbound_pending: HashMap::new(),
+            auth_failures: HashMap::new(),
+            outbound: None,
+            queue: VecDeque::new(),
+            pending_listen: None,
+        };
+        let bad = || WireRequest::Secure {
+            data: "not-a-frame".to_owned(),
+        };
+        for _ in 0..MAX_AUTH_FAILURES {
+            let response = handle_inbound_request(&mut state, peer, bad());
+            assert!(matches!(response, WireResponse::Error { .. }));
+        }
+        let response = handle_inbound_request(&mut state, peer, bad());
+        assert!(
+            matches!(&response, WireResponse::Error { code } if code == "too_many_failures"),
+            "peer must be cut off after {MAX_AUTH_FAILURES} failures"
+        );
+
+        // A valid handshake step from another peer does not inherit the failure count.
+        let good_peer = Keypair::generate_ed25519().public().to_peer_id();
+        let expected = Identity::generate().public();
+        let mut initiator = Handshake::new_initiator(&Identity::generate(), &expected).unwrap();
+        let message1 = initiator.write_message(&[]).unwrap();
+        let response = handle_inbound_request(
+            &mut state,
+            good_peer,
+            WireRequest::Handshake {
+                data: encode_data(&message1),
+            },
+        );
+        assert!(matches!(response, WireResponse::Handshake { .. }));
+        assert!(!state.auth_failures.contains_key(&good_peer));
     }
 }

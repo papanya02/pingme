@@ -75,6 +75,7 @@ pub struct ContactView {
     pub status: ContactStatus,
     pub peer_id: Option<String>,
     pub peer_addr: Option<String>,
+    pub verified: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -323,6 +324,7 @@ fn contact_view(contact: ContactRecord) -> ContactView {
         status: contact.status,
         peer_id: contact.peer_id,
         peer_addr: contact.peer_addr,
+        verified: contact.verified,
     }
 }
 
@@ -429,7 +431,7 @@ fn draw_body(frame: &mut Frame, state: &TuiState, area: Rect) {
                 Line::from("No contacts yet."),
                 Line::from(""),
                 Line::from("`pingme invite` and share the token,"),
-                Line::from("then `pingme contact add`."),
+                Line::from("then `pingme add <token>`."),
             ]
         } else {
             state
@@ -443,8 +445,9 @@ fn draw_body(frame: &mut Frame, state: &TuiState, area: Rect) {
                         ContactStatus::Pending => " [pending]",
                         ContactStatus::Rejected => " [rejected]",
                     };
+                    let badge = if contact.verified { "✓" } else { "✗" };
                     Line::from(format!(
-                        "{marker} {}{status} ({})",
+                        "{marker} {badge} {}{status} ({})",
                         contact.display_name,
                         short(&contact.fingerprint)
                     ))
@@ -531,18 +534,31 @@ fn screen_text(state: &TuiState) -> Text<'static> {
                 format!("Policy: {}", s.network_mode.description()),
                 format!("Node running: {}", s.network_active),
                 String::new(),
-                "Change it with `pingme network set <mode>`.".into(),
+                "Change it with `pingme net direct`.".into(),
                 "Only direct-p2p (with opt-in) has an implemented transport.".into(),
             ],
             None => vec!["Not initialized.".into()],
         },
-        Screen::Privacy => vec![
-            "Direct libp2p transport: TCP + Noise + Yamux, opt-in only.".into(),
-            "PINGME adds a Noise XX end-to-end session with identity proofs.".into(),
-            "No telemetry or analytics.".into(),
-            "The local database is NOT encrypted at rest.".into(),
-            "Tor and I2P are not implemented; failures never fall back to direct.".into(),
-        ],
+        Screen::Privacy => {
+            let locked = state
+                .status
+                .as_ref()
+                .map(|s| s.database_encrypted_at_rest)
+                .unwrap_or(false);
+            vec![
+                "Direct libp2p transport: TCP + Noise + Yamux, opt-in only.".into(),
+                "PINGME adds a Noise XX end-to-end session with identity proofs.".into(),
+                "No telemetry or analytics.".into(),
+                if locked {
+                    "At rest: identity seed and message bodies are encrypted.".into()
+                } else {
+                    "At rest: NOT encrypted. Use `pingme lock on` to encrypt seed and bodies."
+                        .into()
+                },
+                "Metadata (names, timestamps, delivery states) stays readable.".into(),
+                "Tor and I2P are not implemented; failures never fall back to direct.".into(),
+            ]
+        }
         Screen::Tor => {
             vec!["Tor: not implemented (planned via Arti's public API).".into()]
         }
@@ -594,12 +610,13 @@ mod tests {
     fn status() -> Status {
         Status {
             version: "0.0.0",
-            schema_version: 2,
+            schema_version: 4,
             network_mode: NetworkMode::TorOnly,
             direct_p2p_opt_in: false,
             created_at_unix: 1,
             identity_fingerprint: Some("a".repeat(64)),
             network_active: false,
+            database_encrypted_at_rest: false,
         }
     }
 
@@ -658,6 +675,7 @@ mod tests {
             status: ContactStatus::Accepted,
             peer_id: None,
             peer_addr: None,
+            verified: false,
         }];
         s.handle_key(key(KeyCode::Char('i')));
         assert!(s.editing);
@@ -682,6 +700,7 @@ mod tests {
             status: ContactStatus::Pending,
             peer_id: None,
             peer_addr: None,
+            verified: false,
         }];
         s.handle_key(key(KeyCode::Char('i')));
         s.handle_key(key(KeyCode::Char('x')));
@@ -712,7 +731,7 @@ mod tests {
             state.identity_fingerprint.as_deref(),
             Some(app.fingerprint_hex().unwrap().as_str())
         );
-        assert_eq!(state.status.unwrap().schema_version, 2);
+        assert_eq!(state.status.unwrap().schema_version, 4);
         assert!(state.contacts.is_empty());
     }
 }

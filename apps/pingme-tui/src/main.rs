@@ -20,7 +20,23 @@ fn open_app(args: Args) -> Result<Option<App>, Box<dyn std::error::Error>> {
     if !App::is_initialized(&config) {
         return Ok(None);
     }
-    Ok(Some(App::open(config)?))
+    if let Some(passphrase) = std::env::var_os("PINGME_PASSPHRASE") {
+        let passphrase = passphrase.to_string_lossy();
+        if !passphrase.is_empty() {
+            return Ok(Some(App::open_with_passphrase(
+                config,
+                Some(passphrase.as_ref()),
+            )?));
+        }
+    }
+    match App::open(config.clone()) {
+        Ok(app) => Ok(Some(app)),
+        Err(pingme_core::Error::Storage(pingme_core::StorageError::Locked)) => {
+            let passphrase = rpassword::prompt_password("Passphrase: ")?;
+            Ok(Some(App::open_with_passphrase(config, Some(&passphrase))?))
+        }
+        Err(e) => Err(e.into()),
+    }
 }
 
 fn main() -> std::process::ExitCode {

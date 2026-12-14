@@ -48,11 +48,15 @@ adapters are not implemented, so no third-party anonymity operator exists yet.
 
 ### 5. Local attacker with file access
 
-Can read the SQLite database, including the identity seed and all messages, because the
-database is not encrypted at rest.
+Can read the SQLite database, including contact metadata. With `pingme lock on`, the
+identity seed and message bodies are sealed with a passphrase-derived key, so the attacker
+cannot read them without the passphrase. Metadata (names, timestamps, delivery states,
+addresses) remains visible, and an attacker who can observe the passphrase or a running
+unlocked session can still read everything.
 
-Mitigation: owner-only file permissions on Unix. **Not sufficient** against malware,
-backups, sync tools or an administrator.
+Mitigation: owner-only file permissions on Unix, the opt-in passphrase lock, and
+full-disk encryption (outside PINGME). **Not sufficient** against malware, backups, sync
+tools or an administrator.
 
 ### 6. Malicious local process / compromised endpoint
 

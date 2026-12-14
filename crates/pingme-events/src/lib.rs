@@ -31,6 +31,18 @@ pub enum Event {
         fingerprint: String,
         status: String,
     },
+    /// A contact's safety number was confirmed over a separate channel.
+    ContactVerified {
+        fingerprint: String,
+    },
+    /// A contact and its whole conversation were deleted locally.
+    ContactRemoved {
+        fingerprint: String,
+    },
+    /// At-rest encryption was enabled or disabled.
+    LockChanged {
+        enabled: bool,
+    },
     /// An outgoing message was persisted in the outbox.
     MessageQueued {
         id: String,

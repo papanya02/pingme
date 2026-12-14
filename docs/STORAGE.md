@@ -5,14 +5,14 @@ Each migration runs in its own transaction and bumps `user_version`; a database 
 build is refused, never downgraded. Files and the data directory are created owner-only
 (0600/0700) on Unix.
 
-## Schema version 2
+## Schema version 4
 
 | Table | Purpose | Key columns |
 |---|---|---|
-| `settings` | key/value metadata | `key` PK, `value` |
-| `identity` | exactly one local identity | `id = 1`, `public_key` (32 B), `seed` (32 B), `created_at` |
-| `contacts` | known peers | `fingerprint` PK, `public_key` (32 B unique), `display_name`, `status` (`pending`/`accepted`/`rejected`), `invitation`, `peer_id`, `peer_addr`, timestamps |
-| `messages` | history + outbox | `id` PK, `conversation` (contact fingerprint), `direction` (`outgoing`/`incoming`), `body`, `created_at`, `state`, `attempts`, `last_attempt_at`, `delivered_at` |
+| `settings` | key/value metadata, including lock salt/check | `key` PK, `value` |
+| `identity` | exactly one local identity | `id = 1`, `public_key` (32 B), `seed` (32 B plaintext or sealed blob), `created_at` |
+| `contacts` | known peers | `fingerprint` PK, `public_key` (32 B unique), `display_name`, `status` (`pending`/`accepted`/`rejected`), `invitation`, `peer_id`, `peer_addr`, `verified` (0/1), `verified_at`, timestamps |
+| `messages` | history + outbox | `id` PK, `conversation` (contact fingerprint), `direction` (`outgoing`/`incoming`), `body` (text or `enc:v1:` sealed text), `created_at`, `state`, `attempts`, `last_attempt_at`, `delivered_at` |
 
 Indices: `messages(conversation, created_at, id)` for history and
 `messages(direction, state, created_at)` for the outbox.
@@ -31,18 +31,31 @@ On startup, every outgoing `sent` message is moved back to `queued`; attempts ar
 (`Storage::recover_in_flight`). Incoming inserts use `ON CONFLICT(id) DO NOTHING`, so
 duplicate delivery of the same message is idempotent.
 
+`Storage::delete_contact` removes a contact and every message in its conversation in one
+transaction.
+
 ## Upgrades
 
-Opening a schema-v1 database applies migration v2 without dropping `settings`. Because v1
-had no identity, PINGME generates one on first open after the upgrade and stores it in the
-new `identity` table.
+Opening a schema-v1 database applies v2 (identity/contacts/messages) without dropping
+`settings`. v3 adds `contacts.verified` and `contacts.verified_at`. v4 relaxes the
+`identity.seed` length check so the seed can be a sealed blob. Migrations are append-only
+and transactional.
 
 ## Encryption at rest
 
-**The database is NOT encrypted at rest.** The identity seed, contacts and message bodies
-are readable by anyone who can read the file. Owner-only permissions are the only
-protection. At-rest encryption (for example SQLCipher or an application-level encrypted
-blob store with a passphrase-derived key) is required before PINGME can claim protection
-against local file access.
+`pingme lock on` is opt-in and application-level:
 
-Backups are not implemented; copying the data directory copies the identity.
+- Key: Argon2id over the passphrase and a random 16-byte salt, 64 MiB memory, 3
+  iterations, 1 lane.
+- Cipher: XChaCha20-Poly1305, fresh 24-byte nonce per value, associated data
+  `pingme/at-rest/v1:<context>` where the context is `identity-seed`, `message-body` or
+  `check`.
+- On disk: the seed is `PME1 || nonce || ciphertext`; message bodies are stored as
+  `enc:v1:<base64(nonce || ciphertext)>` in the existing TEXT column.
+- A verifier (`pingme-db-check-v1`) is sealed in `settings` so a wrong passphrase is
+  rejected before any data is read.
+- `pingme lock off` authenticates and decrypts every value, then removes the salt and
+  verifier. `pingme lock status` reads the flag without the passphrase.
+
+**Metadata is not encrypted.** Contact names, keys, timestamps, states and peer addresses
+stay readable. Copying the data directory copies the identity seed (sealed or plaintext).

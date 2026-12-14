@@ -74,16 +74,19 @@ Detailed wire flow: [NETWORKING.md](NETWORKING.md).
 
 ## Storage
 
-SQLite (bundled), WAL, `synchronous=FULL`, foreign keys. Schema version 2:
+SQLite (bundled), WAL, `synchronous=FULL`, foreign keys. Schema version 4:
 
-- `identity` (single row: Ed25519 public key + secret seed + created_at)
+- `identity` (single row: Ed25519 public key + secret seed (plaintext or sealed) +
+  created_at)
 - `contacts` (fingerprint PK, public key, display name, status, invitation, optional
-  libp2p PeerId/address)
-- `messages` (message ID PK, conversation fingerprint, direction, body, timestamps,
-  delivery state, attempts)
-- `settings`
+  libp2p PeerId/address, `verified` / `verified_at`)
+- `messages` (message ID PK, conversation fingerprint, direction, body (text or sealed),
+  timestamps, delivery state, attempts)
+- `settings` (including the lock salt and key-check value)
 
-The database is **not encrypted at rest**. See [SECURITY.md](SECURITY.md).
+The identity seed and message bodies can be encrypted at rest with `pingme lock on`
+(Argon2id + XChaCha20-Poly1305); metadata stays plaintext. See
+[SECURITY.md](SECURITY.md) and [STORAGE.md](STORAGE.md).
 
 ## Network lifecycle
 
